@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Industrial Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="topbar-left">
+      <span class="logo">⚡ Industrial<span>Monitor</span></span>
+    </div>
+    <div class="topbar-right">
+      <span class="status-dot"></span>
+      <span id="status-text">Connecting...</span>
+    </div>
+  </div>
+
+  <div class="container">
+
+    <!-- SENSOR CARDS -->
+    <div class="cards-grid">
+      <div class="sensor-card" id="card-temperatura">
+        <div class="card-icon">🌡️</div>
+        <div class="card-info">
+          <div class="card-label">Temperatura</div>
+          <div class="card-value" id="val-temperatura">--</div>
+          <div class="card-unit">°C</div>
+        </div>
+        <div class="card-badge" id="badge-temperatura">Normal</div>
+      </div>
+
+      <div class="sensor-card" id="card-tensao">
+        <div class="card-icon">⚡</div>
+        <div class="card-info">
+          <div class="card-label">Tensão</div>
+          <div class="card-value" id="val-tensao">--</div>
+          <div class="card-unit">V</div>
+        </div>
+        <div class="card-badge" id="badge-tensao">Normal</div>
+      </div>
+
+      <div class="sensor-card" id="card-corrente">
+        <div class="card-icon">🔌</div>
+        <div class="card-info">
+          <div class="card-label">Corrente</div>
+          <div class="card-value" id="val-corrente">--</div>
+          <div class="card-unit">A</div>
+        </div>
+        <div class="card-badge" id="badge-corrente">Normal</div>
+      </div>
+
+      <div class="sensor-card" id="card-pressao">
+        <div class="card-icon">🔧</div>
+        <div class="card-info">
+          <div class="card-label">Pressão</div>
+          <div class="card-value" id="val-pressao">--</div>
+          <div class="card-unit">bar</div>
+        </div>
+        <div class="card-badge" id="badge-pressao">Normal</div>
+      </div>
+    </div>
+
+    <!-- CHARTS -->
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">🌡️ Temperatura (°C)</div>
+        <div id="chart-temperatura" class="chart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">⚡ Tensão (V)</div>
+        <div id="chart-tensao" class="chart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">🔌 Corrente (A)</div>
+        <div id="chart-corrente" class="chart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">🔧 Pressão (bar)</div>
+        <div id="chart-pressao" class="chart"></div>
+      </div>
+    </div>
+
+    <!-- ALERTS -->
+    <div class="alerts-section">
+      <div class="alerts-title">⚠️ Alertas Recentes</div>
+      <div id="alerts-list">
+        <div class="no-alerts">Nenhum alerta registrado.</div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const socket = io();
+    const maxPoints = 30;
+
+    // Dados dos gráficos
+    const chartData = {
+      temperatura: { x: [], y: [] },
+      tensao: { x: [], y: [] },
+      corrente: { x: [], y: [] },
+      pressao: { x: [], y: [] }
+    };
+
+    const chartColors = {
+      temperatura: "#ef4444",
+      tensao: "#f59e0b",
+      corrente: "#6366f1",
+      pressao: "#22c55e"
+    };
+
+    // Inicializa os gráficos
+    function initCharts() {
+      Object.keys(chartData).forEach(sensor => {
+        Plotly.newPlot(`chart-${sensor}`, [{
+          x: [],
+          y: [],
+          type: "scatter",
+          mode: "lines",
+          line: { color: chartColors[sensor], width: 2 },
+          fill: "tozeroy",
+          fillcolor: chartColors[sensor] + "20"
+        }], {
+          paper_bgcolor: "transparent",
+          plot_bgcolor: "transparent",
+          margin: { t: 10, b: 30, l: 40, r: 10 },
+          xaxis: { showgrid: false, color: "#555" },
+          yaxis: { showgrid: true, gridcolor: "#2a2a3e", color: "#555" },
+          font: { color: "#888" }
+        }, { responsive: true, displayModeBar: false });
+      });
+    }
+
+    // Atualiza os gráficos com novos dados
+    function updateChart(sensor, value) {
+      const now = new Date().toLocaleTimeString();
+      chartData[sensor].x.push(now);
+      chartData[sensor].y.push(value);
+
+      if (chartData[sensor].x.length > maxPoints) {
+        chartData[sensor].x.shift();
+        chartData[sensor].y.shift();
+      }
+
+      Plotly.update(`chart-${sensor}`, {
+        x: [chartData[sensor].x],
+        y: [chartData[sensor].y]
+      });
+    }
+
+    // Atualiza os cards dos sensores
+    function updateCard(sensor, reading) {
+      const valEl = document.getElementById(`val-${sensor}`);
+      const badgeEl = document.getElementById(`badge-${sensor}`);
+      const cardEl = document.getElementById(`card-${sensor}`);
+
+      valEl.textContent = reading.value;
+
+      if (reading.status === "alerta") {
+        badgeEl.textContent = "⚠ Alerta";
+        badgeEl.className = "card-badge badge-alert";
+        cardEl.className = "sensor-card card-alert";
+      } else {
+        badgeEl.textContent = "Normal";
+        badgeEl.className = "card-badge badge-normal";
+        cardEl.className = "sensor-card";
+      }
+    }
+
+    // Adiciona alerta na lista
+    function addAlert(alert) {
+      const list = document.getElementById("alerts-list");
+      const noAlerts = list.querySelector(".no-alerts");
+      if (noAlerts) noAlerts.remove();
+
+      const el = document.createElement("div");
+      el.className = "alert-item";
+      el.innerHTML = `
+        <span class="alert-time">${alert.timestamp}</span>
+        <span class="alert-message">${alert.message}</span>
+      `;
+
+      list.insertBefore(el, list.firstChild);
+
+      // Mantém apenas os últimos 10 alertas visíveis
+      const items = list.querySelectorAll(".alert-item");
+      if (items.length > 10) items[items.length - 1].remove();
+    }
+
+    // Recebe dados do servidor
+    socket.on("connect", () => {
+      document.getElementById("status-text").textContent = "Connected";
+      document.querySelector(".status-dot").style.background = "#22c55e";
+    });
+
+    socket.on("disconnect", () => {
+      document.getElementById("status-text").textContent = "Disconnected";
+      document.querySelector(".status-dot").style.background = "#ef4444";
+    });
+
+    socket.on("readings", (data) => {
+      const readings = data.readings;
+      const alerts = data.alerts;
+
+      Object.keys(readings).forEach(sensor => {
+        updateCard(sensor, readings[sensor]);
+        updateChart(sensor, readings[sensor].value);
+      });
+
+      alerts.forEach(alert => addAlert(alert));
+    });
+
+    // Inicializa
+    initCharts();
+  </script>
+
+</body>
+</html>
